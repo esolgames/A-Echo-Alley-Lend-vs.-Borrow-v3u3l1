@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Echo Alley: Lend vs. Borrow</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* slate-900 */
+            color: #f8fafc;
+            touch-action: manipulation;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        /* --- STREAMING_CHUNK: Setting up the layout styling... --- */
+
+        /* The 'Alley' Environment */
+        .alley-bg {
+            background: linear-gradient(to bottom, #1e293b, #0f172a);
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.8);
+        }
+
+        /* The Item Card */
+        .item-card {
+            background: radial-gradient(circle at 50% 50%, #334155, #1e293b);
+            border: 4px solid #475569;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            position: relative;
+            z-index: 10;
+        }
+
+        /* Hover animation for the item inside the card */
+        @keyframes floatItem {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        .item-emoji {
+            animation: floatItem 3s ease-in-out infinite;
+            filter: drop-shadow(0 10px 10px rgba(0,0,0,0.4));
+        }
+
+        /* Directional Arrows for Hints */
+        .direction-arrow {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 3rem;
+            color: #ef4444; /* red-500 */
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s, transform 0.3s;
+            z-index: 20;
+            text-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+        }
+
+        .arrow-lend {
+            left: -50px;
+            /* Pointing away from user to coworker */
+        }
+        .arrow-borrow {
+            right: -50px;
+            /* Pointing toward user from coworker */
+        }
+
+        /* --- STREAMING_CHUNK: Interaction Animations... --- */
+
+        /* Mic Equalizer */
+        .eq-bar {
+            width: 6px;
+            background-color: #fff;
+            border-radius: 4px;
+            transform-origin: bottom;
+            transform: scaleY(0.2);
+            transition: transform 0.1s ease;
+        }
+        @keyframes eq-play {
+            0% { transform: scaleY(0.2); }
+            50% { transform: scaleY(1); }
+            100% { transform: scaleY(0.2); }
+        }
+        .is-recording .eq-bar { animation: eq-play 0.5s infinite; }
+        .is-recording .eq-bar:nth-child(1) { animation-duration: 0.4s; }
+        .is-recording .eq-bar:nth-child(2) { animation-duration: 0.7s; animation-delay: 0.1s; }
+        .is-recording .eq-bar:nth-child(3) { animation-duration: 0.5s; animation-delay: 0.2s; }
+        .is-recording .eq-bar:nth-child(4) { animation-duration: 0.6s; animation-delay: 0.1s; }
+
+        /* Error Shake */
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-15px); border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+            40% { transform: translateX(15px); border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+            60% { transform: translateX(-15px); border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+            80% { transform: translateX(15px); border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+        }
+        .shake-error {
+            animation: shakeError 0.5s ease-in-out;
+        }
+
+        /* Success Flight into Inventory */
+        .fly-to-inventory {
+            position: fixed !important;
+            z-index: 100;
+            transition: all 0.8s cubic-bezier(0.25, 1, 0.5, 1);
+            transform: scale(0.3) !important;
+            opacity: 0.5;
+            box-shadow: none !important;
+            border-color: #10b981 !important; /* emerald-500 */
+        }
+
+        /* Sparkle Effects */
+        .sparkle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #fde047; /* yellow-300 */
+            border-radius: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 10px #fef08a;
+            opacity: 0;
+            z-index: 101;
+        }
+        @keyframes sparkle-burst {
+            0% { transform: translate(0,0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+        }
+
+        /* Inventory slot pulse */
+        @keyframes pulse-green {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+            50% { box-shadow: 0 0 15px 5px rgba(16, 185, 129, 0.5); }
+        }
+        .pulse-inventory {
+            animation: pulse-green 1s ease-in-out;
+        }
+
+    </style>
+</head>
+<body class="p-2 sm:p-4 w-full max-w-lg mx-auto flex flex-col gap-4">
+
+    <!-- Header & Inventory -->
+    <header class="bg-slate-800 rounded-2xl p-4 flex justify-between items-center shadow-lg border border-slate-700 shrink-0">
+        <div class="flex items-center gap-2 text-indigo-400">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path></svg>
+            <h1 class="font-display font-bold text-xl sm:text-2xl tracking-wide">Echo Alley</h1>
+        </div>
+        
+        <!-- Inventory Slot (Target for correct answers) -->
+        <div id="inventory-slot" class="w-12 h-12 rounded-xl bg-slate-900 border-2 border-slate-600 flex items-center justify-center text-2xl relative">
+            🎒
+            <div id="inventory-count" class="absolute -top-2 -right-2 bg-indigo-500 text-white text-xs font-bold w-5 h-5 rounded-full flex items-center justify-center border border-slate-800">
+                0
+            </div>
+        </div>
+    </header>
+
+    <!-- --- STREAMING_CHUNK: Building the main interaction stage... --- -->
+
+    <!-- Main Stage -->
+    <main class="flex-1 flex flex-col gap-6 relative alley-bg rounded-3xl p-6 border-2 border-slate-700 overflow-hidden">
+        
+        <!-- Scenario Display -->
+        <div class="bg-slate-800/80 backdrop-blur rounded-xl p-4 border border-slate-600 shadow-inner text-center shrink-0">
+            <p class="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-1">Current Scenario</p>
+            <p id="scenario-text" class="text-slate-200 font-medium text-lg leading-snug">
+                <!-- Text injected via JS -->
+            </p>
+        </div>
+
+        <!-- The Item Stage -->
+        <div class="flex-1 flex items-center justify-center relative w-full">
+            
+            <!-- Left Person (Coworker) -->
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 flex flex-col items-center opacity-50">
+                <div class="text-5xl drop-shadow-md">🧑‍💼</div>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Colleague</span>
+            </div>
+
+            <!-- Right Person (You) -->
+            <div class="absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-center opacity-50">
+                <div class="text-5xl drop-shadow-md">🫵</div>
+                <span class="text-[10px] font-bold text-indigo-400 uppercase tracking-widest mt-1">You</span>
+            </div>
+
+            <!-- The Target Item Card -->
+            <div id="item-card" class="item-card w-40 h-40 sm:w-48 sm:h-48 rounded-2xl flex flex-col items-center justify-center relative">
+                <!-- Arrows for Error State -->
+                <div id="arrow-lend" class="direction-arrow arrow-lend">⬅️</div>
+                <div id="arrow-borrow" class="direction-arrow arrow-borrow">➡️</div>
+
+                <div id="item-emoji" class="item-emoji text-7xl sm:text-8xl">
+                    <!-- Emoji injected via JS -->
+                </div>
+            </div>
+            
+        </div>
+
+    </main>
+
+    <!-- --- STREAMING_CHUNK: Creating the communication controls... --- -->
+
+    <!-- Controls (Bottom) -->
+    <footer class="bg-slate-800 rounded-3xl p-5 border border-slate-700 shadow-xl shrink-0 flex flex-col gap-4 relative">
+        
+        <!-- Target Sentence Hint (Dynamic based on level) -->
+        <div class="text-center w-full px-4">
+            <p class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">Say the phrase</p>
+            <p id="target-sentence" class="font-display text-xl sm:text-2xl font-bold text-slate-300">
+                <!-- Target sentence injected via JS -->
+            </p>
+        </div>
+
+        <!-- Voice Input Status -->
+        <div id="transcript-box" class="w-full bg-slate-900 border-2 border-slate-700 rounded-xl p-3 text-center min-h-[50px] flex items-center justify-center text-sm font-medium text-slate-500 transition-colors">
+            Hold mic to speak...
+        </div>
+
+        <!-- Mic Button -->
+        <div class="flex justify-center relative">
+            <button id="btn-mic" class="w-20 h-20 bg-indigo-600 rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(79,70,229,0.4)] text-white transition-all active:scale-90 relative overflow-hidden disabled:opacity-50 touch-none">
+                <svg class="w-8 h-8 z-10" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M7 4a3 3 0 016 0v4a3 3 0 11-6 0V4zm4 10.93A7.001 7.001 0 0017 8a1 1 0 10-2 0A5 5 0 015 8a1 1 0 00-2 0 7.001 7.001 0 006 6.93V17H6a1 1 0 100 2h8a1 1 0 100-2h-3v-2.07z" clip-rule="evenodd"></path></svg>
+                
+                <div class="absolute bottom-3 left-0 w-full flex justify-center gap-1 h-4 px-4 opacity-0 transition-opacity" id="mic-eq">
+                    <div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div>
+                </div>
+            </button>
+        </div>
+
+        <!-- Fallback Input Area (Hidden initially) -->
+        <div id="fallback-area" class="w-full hidden flex-col gap-2 mt-2">
+            <p class="text-xs text-slate-400 text-center">Microphone unavailable. Type the sentence exactly.</p>
+            <div class="flex gap-2">
+                <input type="text" id="fallback-input" class="flex-1 bg-slate-900 border-2 border-slate-600 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 shadow-inner" placeholder="Type here..." autocomplete="off">
+                <button id="btn-submit-text" class="bg-indigo-600 text-white font-bold px-4 py-3 rounded-xl active:scale-95 transition-transform shadow-md">Send</button>
+            </div>
+        </div>
+
+    </footer>
+
+    <!-- Completion Modal -->
+    <div id="end-modal" class="fixed inset-0 bg-slate-900/90 backdrop-blur-sm z-50 hidden flex-col items-center justify-center p-6">
+        <div class="bg-slate-800 border-2 border-indigo-500 rounded-3xl p-8 max-w-sm w-full text-center shadow-[0_0_30px_rgba(79,70,229,0.3)] transform scale-95 transition-transform duration-300" id="modal-content">
+            <div class="text-6xl mb-4">🏆</div>
+            <h2 class="font-display text-2xl font-bold text-white mb-2">Inventory Full!</h2>
+            <p class="text-slate-400 mb-8 font-medium">You successfully mastered the flow of lending and borrowing.</p>
+            <button onclick="location.reload()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-4 rounded-xl transition-colors shadow-lg text-lg uppercase tracking-widest active:scale-95">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- --- STREAMING_CHUNK: Game Data and Audio Initialization... --- -->
+
+    <script>
+        // Game Data (Based on textbook exercises)
+        const gameLevels = [
+            {
+                scenario: "It's raining outside. You need protection. What do you ask your coworker?",
+                emoji: "☂️",
+                targetDirection: "borrow",
+                targetSentences: [
+                    "Could I borrow your umbrella?",
+                    "Can I borrow your umbrella?",
+                    "Do you want to lend me your umbrella?"
+                ],
+                displayHint: "Could I _____ your umbrella?",
+                regex: /borrow/i
+            },
+            {
+                scenario: "Your friend wants to buy a cup of coffee but forgot their wallet.",
+                emoji: "💵",
+                targetDirection: "lend",
+                targetSentences: [
+                    "Could you lend me some money?",
+                    "Can you lend me some money?"
+                ],
+                displayHint: "Could you _____ me some money?",
+                regex: /lend/i
+            },
+            {
+                scenario: "You forgot how to spell a word in class. You look at your classmate's desk.",
+                emoji: "📖",
+                targetDirection: "borrow",
+                targetSentences: [
+                    "Could I borrow your dictionary?",
+                    "Can I borrow your dictionary?"
+                ],
+                displayHint: "Could I _____ your dictionary?",
+                regex: /borrow/i
+            },
+            {
+                scenario: "Your cell phone is broken. You need to make an urgent call.",
+                emoji: "📱",
+                targetDirection: "borrow",
+                targetSentences: [
+                    "I can't borrow your cell phone right now.",
+                    "Can I borrow your cell phone?"
+                ],
+                displayHint: "Can I _____ your cell phone?",
+                regex: /borrow/i
+            },
+            {
+                scenario: "Your neighbor needs 10 dollars. You give it to them.",
+                emoji: "💸",
+                targetDirection: "lend",
+                targetSentences: [
+                    "You lent me 10 dollars.",
+                    "I lent you 10 dollars."
+                ],
+                displayHint: "I _____ you 10 dollars.",
+                regex: /lent/i
+            }
+        ];
+
+        let currentIndex = 0;
+        let isAnimating = false;
+        let itemsCollected = 0;
+
+        // DOM Elements
+        const scenarioText = document.getElementById('scenario-text');
+        const itemCard = document.getElementById('item-card');
+        const itemEmoji = document.getElementById('item-emoji');
+        const targetSentenceEl = document.getElementById('target-sentence');
+        
+        const btnMic = document.getElementById('btn-mic');
+        const micEq = document.getElementById('mic-eq');
+        const transcriptBox = document.getElementById('transcript-box');
+        
+        const fallbackArea = document.getElementById('fallback-area');
+        const fallbackInput = document.getElementById('fallback-input');
+        const btnSubmitText = document.getElementById('btn-submit-text');
+        
+        const inventorySlot = document.getElementById('inventory-slot');
+        const inventoryCount = document.getElementById('inventory-count');
+        
+        const arrowLend = document.getElementById('arrow-lend');
+        const arrowBorrow = document.getElementById('arrow-borrow');
+
+        // Web Audio API Setup
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        // --- STREAMING_CHUNK: Sound Effect Synthesizers... ---
+
+        function playSparkleSound() {
+            initAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            // High chime
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1200, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(2400, audioCtx.currentTime + 0.1);
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.3, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function playPopSound() {
+             initAudio();
+             const osc = audioCtx.createOscillator();
+             const gain = audioCtx.createGain();
+             osc.connect(gain);
+             gain.connect(audioCtx.destination);
+             osc.type = 'sine';
+             osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+             osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.05);
+             gain.gain.setValueAtTime(0, audioCtx.currentTime);
+             gain.gain.linearRampToValueAtTime(0.4, audioCtx.currentTime + 0.01);
+             gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+             osc.start(audioCtx.currentTime);
+             osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function playErrorSound() {
+            initAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            // Low buzz
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.3);
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.4, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.3);
+        }
+
+        // --- STREAMING_CHUNK: Speech Recognition Setup... ---
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+        let hasMicAccess = true;
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            recognition.interimResults = false;
+            recognition.lang = 'en-US';
+
+            recognition.onstart = () => {
+                initAudio();
+                btnMic.classList.add('is-recording');
+                micEq.classList.remove('opacity-0');
+                transcriptBox.innerText = "Listening...";
+                transcriptBox.classList.remove('text-red-400', 'text-emerald-400');
+                transcriptBox.classList.add('text-slate-400');
+            };
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                transcriptBox.innerText = `"${transcript}"`;
+                validateResponse(transcript);
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech Rec Error:", event.error);
+                btnMic.classList.remove('is-recording');
+                micEq.classList.add('opacity-0');
+                if (event.error === 'not-allowed' || event.error === 'no-speech') {
+                    showFallback();
+                }
+            };
+
+            recognition.onend = () => {
+                btnMic.classList.remove('is-recording');
+                micEq.classList.add('opacity-0');
+            };
+        } else {
+            hasMicAccess = false;
+        }
+
+        // --- STREAMING_CHUNK: Core Game Logic... ---
+
+        function initGame() {
+            if (!hasMicAccess) showFallback();
+
+            // Mic Events
+            btnMic.addEventListener('pointerdown', startMic);
+            btnMic.addEventListener('pointerup', stopMic);
+            btnMic.addEventListener('pointerleave', stopMic);
+            btnMic.addEventListener('contextmenu', e => e.preventDefault());
+
+            // Fallback Events
+            btnSubmitText.addEventListener('click', () => {
+                validateResponse(fallbackInput.value);
+            });
+            fallbackInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') validateResponse(fallbackInput.value);
+            });
+
+            loadLevel(currentIndex);
+        }
+
+        function showFallback() {
+            btnMic.classList.add('hidden');
+            fallbackArea.classList.remove('hidden');
+            fallbackArea.classList.add('flex');
+            transcriptBox.innerText = "Mic disabled. Use keyboard below.";
+        }
+
+        function startMic(e) {
+            if (e) e.preventDefault();
+            if (isAnimating) return;
+            if (!recognition) {
+                showFallback();
+                return;
+            }
+            try { recognition.start(); } catch(err) {}
+        }
+
+        function stopMic(e) {
+            if (e) e.preventDefault();
+            if (!recognition) return;
+            try { recognition.stop(); } catch(err) {}
+        }
+
+        function loadLevel(index) {
+            if (index >= gameLevels.length) {
+                showEndScreen();
+                return;
+            }
+
+            const data = gameLevels[index];
+            isAnimating = false;
+
+            // Reset UI
+            scenarioText.innerText = data.scenario;
+            itemEmoji.innerText = data.emoji;
+            targetSentenceEl.innerText = data.displayHint;
+            targetSentenceEl.classList.remove('text-emerald-400', 'text-red-400');
+            targetSentenceEl.classList.add('text-slate-300');
+            
+            transcriptBox.innerText = "Hold mic to speak...";
+            transcriptBox.classList.replace('text-emerald-400', 'text-slate-500');
+            transcriptBox.classList.replace('text-red-400', 'text-slate-500');
+            transcriptBox.classList.remove('border-emerald-500', 'border-red-500');
+            
+            fallbackInput.value = '';
+            
+            // Re-center item card if it flew away
+            itemCard.classList.remove('fly-to-inventory');
+            itemCard.style.cssText = ''; // Clear inline styles
+            itemCard.style.opacity = '0';
+            
+            // Fade in card
+            setTimeout(() => {
+                itemCard.style.opacity = '1';
+                playPopSound();
+            }, 100);
+
+            // Hide arrows
+            arrowLend.style.opacity = '0';
+            arrowBorrow.style.opacity = '0';
+        }
+
+        function validateResponse(text) {
+            if (isAnimating) return;
+            
+            const data = gameLevels[currentIndex];
+            const typedText = text.toLowerCase().trim();
+
+            if (data.regex.test(typedText)) {
+                handleSuccess();
+            } else {
+                handleError(data);
+            }
+        }
+
+        function handleSuccess() {
+            isAnimating = true;
+            playSparkleSound();
+
+            transcriptBox.classList.replace('text-slate-500', 'text-emerald-400');
+            transcriptBox.classList.replace('text-red-400', 'text-emerald-400');
+            transcriptBox.classList.add('border-emerald-500');
+            targetSentenceEl.classList.replace('text-slate-300', 'text-emerald-400');
+            targetSentenceEl.classList.replace('text-red-400', 'text-emerald-400');
+
+            // 1. Get Coordinates for flight path
+            const startRect = itemCard.getBoundingClientRect();
+            const endRect = inventorySlot.getBoundingClientRect();
+
+            // 2. Spawn sparkes at start position
+            createSparkles(startRect);
+
+            // 3. Set flight class and position absolute for animation
+            itemCard.classList.add('fly-to-inventory');
+            itemCard.style.left = `${startRect.left}px`;
+            itemCard.style.top = `${startRect.top}px`;
+            itemCard.style.margin = '0';
+
+            // 4. Force reflow then animate to target
+            requestAnimationFrame(() => {
+                // Adjust target so center of card hits center of slot
+                const targetX = endRect.left + (endRect.width/2) - (startRect.width/2);
+                const targetY = endRect.top + (endRect.height/2) - (startRect.height/2);
+                
+                itemCard.style.transform = `translate(${targetX - startRect.left}px, ${targetY - startRect.top}px) scale(0.2)`;
+            });
+
+            // 5. On Arrival
+            setTimeout(() => {
+                itemCard.style.opacity = '0';
+                
+                // Update Inventory
+                itemsCollected++;
+                inventoryCount.innerText = itemsCollected;
+                inventorySlot.classList.add('pulse-inventory');
+                
+                playPopSound(); // Collect sound
+
+                setTimeout(() => {
+                    inventorySlot.classList.remove('pulse-inventory');
+                    currentIndex++;
+                    loadLevel(currentIndex);
+                }, 800); // Wait for pulse
+
+            }, 800); // Matches flight CSS transition
+        }
+
+        function handleError(data) {
+            playErrorSound();
+            
+            transcriptBox.classList.replace('text-slate-500', 'text-red-400');
+            transcriptBox.classList.add('border-red-500');
+            targetSentenceEl.classList.replace('text-slate-300', 'text-red-400');
+
+            itemCard.classList.add('shake-error');
+            
+            // Show Directional Hint
+            if (data.targetDirection === 'lend') {
+                // Lend is giving, show arrow pointing away (Left to coworker)
+                arrowLend.style.opacity = '1';
+                arrowLend.style.transform = 'translateY(-50%) translateX(-20px)';
+            } else {
+                // Borrow is receiving, show arrow pointing toward you (Right)
+                arrowBorrow.style.opacity = '1';
+                arrowBorrow.style.transform = 'translateY(-50%) translateX(20px)';
+            }
+
+            setTimeout(() => {
+                itemCard.classList.remove('shake-error');
+                
+                // Reset arrows
+                arrowLend.style.opacity = '0';
+                arrowLend.style.transform = 'translateY(-50%)';
+                arrowBorrow.style.opacity = '0';
+                arrowBorrow.style.transform = 'translateY(-50%)';
+            }, 1000);
+        }
+
+        function createSparkles(rect) {
+            for (let i = 0; i < 8; i++) {
+                const sparkle = document.createElement('div');
+                sparkle.className = 'sparkle';
+                
+                // Start center
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                sparkle.style.left = `${cx}px`;
+                sparkle.style.top = `${cy}px`;
+                
+                // Random outward trajectory
+                const angle = Math.random() * Math.PI * 2;
+                const distance = 50 + Math.random() * 50;
+                const tx = Math.cos(angle) * distance;
+                const ty = Math.sin(angle) * distance;
+                
+                sparkle.style.setProperty('--tx', `${tx}px`);
+                sparkle.style.setProperty('--ty', `${ty}px`);
+                
+                sparkle.style.animation = `sparkle-burst 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards`;
+                
+                document.body.appendChild(sparkle);
+                
+                setTimeout(() => sparkle.remove(), 600);
+            }
+        }
+
+        function showEndScreen() {
+            // Big win chime
+            initAudio();
+            const notes = [523.25, 659.25, 783.99, 1046.50]; 
+            notes.forEach((freq, i) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.type = 'triangle';
+                osc.frequency.value = freq;
+                const startTime = audioCtx.currentTime + (i * 0.1);
+                gain.gain.setValueAtTime(0, startTime);
+                gain.gain.linearRampToValueAtTime(0.3, startTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.4);
+                osc.start(startTime);
+                osc.stop(startTime + 0.4);
+            });
+
+            const modal = document.getElementById('end-modal');
+            const content = document.getElementById('modal-content');
+            
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            setTimeout(() => {
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 50);
+        }
+
+        // Boot
+        window.onload = initGame;
+
+    </script>
+</body>
+</html>
